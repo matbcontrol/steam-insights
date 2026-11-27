@@ -1,0 +1,16 @@
+{
+  "n_test": 200,
+  "results": {
+    "keyword baseline": {
+      "macro_f1": 0.488,
+      "micro_f1": 0.522,
+      "per_topic": {
+        "bugs": 0.603,
+        "balance": 0.633,
+        "monetization": 0.333,
+        "performance": 0.556,
+        "content": 0.314
+      }
+    }
+  }
+}
