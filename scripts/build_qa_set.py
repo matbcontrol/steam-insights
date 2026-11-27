@@ -189,6 +189,10 @@ def main() -> None:
                     f"after about {pct(a['steam_positive_share'])}",
                     f"share {trend}",
                 ],
+                "expected": {
+                    "before_pct": round(100 * b["steam_positive_share"]),
+                    "after_pct": round(100 * a["steam_positive_share"]),
+                },
             }
         )
         s = a["sample"]["complaint_topic_share"]
@@ -201,6 +205,7 @@ def main() -> None:
                 "reference": f"{top} was the most common topic, in {pct(s[top])} of "
                 f"{a['sample']['negative_reviews']} negative reviews in the sample.",
                 "key_facts": [f"topic: {top}", f"share about {pct(s[top])}"],
+                "expected": {"topic": top, "share_pct": round(100 * s[top])},
             }
         )
     for appid, meta in GAMES.items():
@@ -211,6 +216,7 @@ def main() -> None:
                 "question": f"Which major {meta['name']} patches does the dataset cover and when were they released?",
                 "reference": "; ".join(f"{x['title']} on {date(x['date'])}" for x in ps),
                 "key_facts": [f"{SHORT[x['patch_id']]} on {date(x['date'])}" for x in ps],
+                "expected": {"dates": [date(x["date"]) for x in ps]},
             }
         )
     for q, ref, facts in QUALITATIVE:

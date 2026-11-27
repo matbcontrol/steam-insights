@@ -1,10 +1,12 @@
-"""Run the agent on eval/qa.jsonl with one provider and grade answers with an LLM judge.
+"""Evaluate the agent on eval/qa.jsonl.
 
-  uv run python scripts/eval_qa.py ollama      # local Qwen through Ollama
-  uv run python scripts/eval_qa.py gemini      # cloud model (paid)
+  uv run python scripts/eval_qa.py run ollama      # answers from local Qwen; numeric questions graded by rules
+  uv run python scripts/eval_qa.py run gemini      # answers from the cloud model (paid)
+  uv run python scripts/eval_qa.py judge ollama    # LLM judge on every answer of a finished run (paid)
 
-The judge (cloud model) compares each answer with the hand-written reference answer and key facts.
-Writes eval/results/qa_<provider>.jsonl (per question) and qa_<provider>_summary.json.
+Rules grade the 38 questions with a numeric, topic or date reference (steam_insights.grading).
+The judge, a different and stronger cloud model, compares each answer with the reference and key facts.
+Files: eval/results/qa_<provider>.jsonl (per question) and qa_<provider>_summary.json.
 """
 
 import json
@@ -12,14 +14,12 @@ import statistics
 import sys
 from pathlib import Path
 
-from steam_insights.agent import Agent
-from steam_insights.config import settings
 from steam_insights.corpus import read_jsonl
-from steam_insights.llm import cost_usd, get_chat_model, model_name
-from steam_insights.retrieval import load_retriever
+from steam_insights.grading import grade
 
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "eval" / "results"
+SCORE = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
 
 JUDGE = """You grade an analytics assistant. Compare the ANSWER with the REFERENCE written by a human.
 Key facts that a correct answer must contain: {facts}
@@ -31,40 +31,27 @@ QUESTION: {question}
 REFERENCE: {reference}
 ANSWER: {answer}"""
 
-SCORE = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
+
+def accuracy(rows: list[dict], key: str) -> float | None:
+    graded = [r for r in rows if r.get(key)]
+    if not graded:
+        return None
+    return round(sum(SCORE.get(r[key]["verdict"], 0) for r in graded) / len(graded), 3)
 
 
-def judge(llm, q: dict, answer: str) -> tuple[dict, int, int]:
-    msg = llm.invoke(
-        JUDGE.format(
-            facts="; ".join(q.get("key_facts", [])),
-            question=q["question"],
-            reference=q["reference"],
-            answer=answer or "(no answer)",
-        )
-    )
-    raw = msg.content if isinstance(msg.content, str) else "".join(p.get("text", "") for p in msg.content)
-    raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
-    try:
-        verdict = json.loads(raw)
-    except ValueError:
-        verdict = {"verdict": "incorrect", "reason": f"unparseable judge output: {raw[:80]}"}
-    u = msg.usage_metadata or {}
-    return verdict, u.get("input_tokens", 0), u.get("output_tokens", 0)
+def run(provider: str) -> None:
+    from steam_insights.agent import Agent
+    from steam_insights.llm import get_chat_model
+    from steam_insights.retrieval import load_retriever
 
-
-def main(provider: str) -> None:
     questions = read_jsonl(ROOT / "eval" / "qa.jsonl")
     agent = Agent(get_chat_model(provider), load_retriever())
-    judge_llm = get_chat_model("gemini", settings.judge_model)
     RES.mkdir(parents=True, exist_ok=True)
-    rows = []
-    jin = jout = 0
     with (RES / f"qa_{provider}.jsonl").open("w", encoding="utf-8") as f:
         for i, q in enumerate(questions, 1):
             try:
                 out = agent.ask(q["question"])
-            except Exception as e:  # a crash counts as a wrong answer, not a skipped one
+            except Exception as e:  # noqa: BLE001  a crash counts as a wrong answer, not a skipped one
                 out = {
                     "answer": "",
                     "error": repr(e),
@@ -75,42 +62,81 @@ def main(provider: str) -> None:
                     "output_tokens": 0,
                     "tool_calls": [],
                 }
-            verdict, a, b = judge(judge_llm, q, out["answer"])
-            jin, jout = jin + a, jout + b
-            row = {"id": q["id"], "type": q["type"], **out, "verdict": verdict}
-            rows.append(row)
+            row = {"id": q["id"], "type": q["type"], **out, "rule_grade": grade(q, out["answer"])}
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            f.flush()
+            verdict = (row["rule_grade"] or {}).get("verdict", "-")
             print(
-                f"{i}/{len(questions)} {verdict.get('verdict')} {out.get('latency_s')}s",
+                f"{i}/{len(questions)} {q['type']} {verdict} {out.get('latency_s')}s",
                 file=sys.stderr,
                 flush=True,
             )
+    summarize(provider)
 
-    lat = [r["latency_s"] for r in rows if r["latency_s"] is not None]
+
+def judge(provider: str) -> None:
+    from steam_insights.config import settings
+    from steam_insights.llm import cost_usd, get_chat_model, model_name
+
+    llm = get_chat_model("gemini", settings.judge_model)
+    questions = {q["id"]: q for q in read_jsonl(ROOT / "eval" / "qa.jsonl")}
+    path = RES / f"qa_{provider}.jsonl"
+    rows = read_jsonl(path)
+    tin = tout = 0
+    for r in rows:
+        q = questions[r["id"]]
+        msg = llm.invoke(
+            JUDGE.format(
+                facts="; ".join(q.get("key_facts", [])),
+                question=q["question"],
+                reference=q["reference"],
+                answer=r["answer"] or "(no answer)",
+            )
+        )
+        raw = msg.content if isinstance(msg.content, str) else "".join(p.get("text", "") for p in msg.content)
+        raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        try:
+            r["judge_grade"] = json.loads(raw)
+        except ValueError:
+            r["judge_grade"] = {"verdict": "incorrect", "reason": f"unparseable judge output: {raw[:80]}"}
+        u = msg.usage_metadata or {}
+        tin, tout = tin + u.get("input_tokens", 0), tout + u.get("output_tokens", 0)
+    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    summarize(provider, judge_cost=round(cost_usd(model_name(llm), tin, tout), 4))
+
+
+def summarize(provider: str, judge_cost: float | None = None) -> None:
+    rows = read_jsonl(RES / f"qa_{provider}.jsonl")
+    lat = sorted(r["latency_s"] for r in rows if r["latency_s"] is not None)
     cites = [c for r in rows for c in r["citations"]]
-    by_type = {}
-    for t in sorted({r["type"] for r in rows}):
-        sub = [r for r in rows if r["type"] == t]
-        by_type[t] = round(sum(SCORE.get(r["verdict"].get("verdict"), 0) for r in sub) / len(sub), 3)
+    types = sorted({r["type"] for r in rows})
     summary = {
         "provider": provider,
-        "model": rows[0]["model"] if rows and "model" in rows[0] else model_name(agent.llm),
+        "model": next((r["model"] for r in rows if r.get("model")), None),
         "n": len(rows),
-        "accuracy": round(sum(SCORE.get(r["verdict"].get("verdict"), 0) for r in rows) / len(rows), 3),
-        "correct": sum(r["verdict"].get("verdict") == "correct" for r in rows),
-        "partial": sum(r["verdict"].get("verdict") == "partial" for r in rows),
         "errors": sum("error" in r for r in rows),
-        "accuracy_by_type": by_type,
+        "rule_accuracy": accuracy(rows, "rule_grade"),
+        "rule_graded": sum(bool(r.get("rule_grade")) for r in rows),
+        "rule_accuracy_by_type": {
+            t: accuracy([r for r in rows if r["type"] == t], "rule_grade") for t in types
+        },
+        "judge_accuracy": accuracy(rows, "judge_grade"),
+        "judge_accuracy_by_type": {
+            t: accuracy([r for r in rows if r["type"] == t], "judge_grade") for t in types
+        },
+        "answers_with_citations": sum(bool(r["citations"]) for r in rows),
         "citation_validity": round(sum(c["valid"] for c in cites) / len(cites), 3) if cites else None,
-        "p50_latency_s": round(statistics.median(lat), 2) if lat else None,
-        "p95_latency_s": round(sorted(lat)[int(0.95 * (len(lat) - 1))], 2) if lat else None,
+        "avg_tool_calls": round(sum(len(r["tool_calls"]) for r in rows) / len(rows), 2),
+        "p50_latency_s": round(statistics.median(lat), 1) if lat else None,
+        "p95_latency_s": round(lat[int(0.95 * (len(lat) - 1))], 1) if lat else None,
         "agent_cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
-        "agent_cost_per_question_usd": round(sum(r["cost_usd"] for r in rows) / len(rows), 5),
-        "judge_cost_usd": round(cost_usd(model_name(judge_llm), jin, jout), 4),
+        "tokens_in_out": [sum(r["input_tokens"] for r in rows), sum(r["output_tokens"] for r in rows)],
     }
+    if judge_cost is not None:
+        summary["judge_cost_usd"] = judge_cost
     (RES / f"qa_{provider}_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    {"run": run, "judge": judge, "summary": summarize}[sys.argv[1]](sys.argv[2])
