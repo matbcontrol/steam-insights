@@ -1,0 +1,35 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "n": 58,
+  "errors": 4,
+  "empty_answers": 4,
+  "rule_accuracy": 0.895,
+  "rule_graded": 38,
+  "rule_accuracy_by_type": {
+    "complaint_topic": 0.8,
+    "patch_change": 1.0,
+    "patch_list": 0.875,
+    "qualitative": null
+  },
+  "judge_accuracy": 0.793,
+  "judge_accuracy_by_type": {
+    "complaint_topic": 0.8,
+    "patch_change": 1.0,
+    "patch_list": 0.812,
+    "qualitative": 0.625
+  },
+  "answers_with_citations": 15,
+  "citation_validity": 1.0,
+  "avg_tool_calls": 1.45,
+  "p50_latency_s": 2.2,
+  "p95_latency_s": 10.9,
+  "agent_cost_usd": 0.0576,
+  "tokens_in_out": [
+    115344,
+    9209
+  ],
+  "judge_model": "gemini-3.1-flash-lite",
+  "judge_cost_usd": 0.0073,
+  "judge_rule_agreement": "37/38"
+}

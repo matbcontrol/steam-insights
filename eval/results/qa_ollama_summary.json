@@ -3,29 +3,33 @@
   "model": "qwen2.5:3b",
   "n": 58,
   "errors": 0,
-  "rule_accuracy": 0.855,
+  "empty_answers": 0,
+  "rule_accuracy": 0.895,
   "rule_graded": 38,
   "rule_accuracy_by_type": {
-    "complaint_topic": 0.7,
-    "patch_change": 0.933,
+    "complaint_topic": 0.733,
+    "patch_change": 1.0,
     "patch_list": 1.0,
     "qualitative": null
   },
-  "judge_accuracy": null,
+  "judge_accuracy": 0.509,
   "judge_accuracy_by_type": {
-    "complaint_topic": null,
-    "patch_change": null,
-    "patch_list": null,
-    "qualitative": null
+    "complaint_topic": 0.733,
+    "patch_change": 0.633,
+    "patch_list": 1.0,
+    "qualitative": 0.05
   },
-  "answers_with_citations": 3,
-  "citation_validity": 0.625,
-  "avg_tool_calls": 1.72,
-  "p50_latency_s": 15.1,
-  "p95_latency_s": 50.2,
+  "answers_with_citations": 2,
+  "citation_validity": 0.0,
+  "avg_tool_calls": 1.57,
+  "p50_latency_s": 13.1,
+  "p95_latency_s": 43.1,
   "agent_cost_usd": 0.0,
   "tokens_in_out": [
-    118057,
-    10909
-  ]
+    107440,
+    9577
+  ],
+  "judge_model": "gemini-3.1-flash-lite",
+  "judge_cost_usd": 0.0069,
+  "judge_rule_agreement": "31/38"
 }

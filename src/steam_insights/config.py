@@ -22,7 +22,8 @@ class Settings(BaseSettings):
     ollama_model: str = "qwen2.5:3b"
     ollama_base_url: str = "http://localhost:11434"
     gemini_model: str = "gemini-3.5-flash-lite"  # agent under test
-    judge_model: str = "gemini-3.6-flash"  # a different, stronger model grades the answers
+    # judge: not the model under test; the free tier allows gemini-3.6-flash only 20 calls a day
+    judge_model: str = "gemini-3.1-flash-lite"
     google_api_key: str | None = None
 
     langfuse_public_key: str | None = None

@@ -1,0 +1,8 @@
+{
+  "model": "gemini-3.5-flash-lite",
+  "input_tokens": 162492,
+  "output_tokens": 40826,
+  "cost_usd_at_paid_prices": 0.1508,
+  "api_calls_this_run": 0,
+  "seconds": 0.8
+}

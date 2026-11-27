@@ -9,10 +9,9 @@ def test_tag_topics():
 
 def test_compare_patch_uses_steam_summary_and_sample():
     res = analytics.compare_patch("p1")
-    assert res["before"]["steam_positive_share"] == 0.6
-    assert res["after"]["steam_positive_share"] == 0.3
-    assert res["before"]["sample"]["reviews"] == 2
-    assert res["after"]["sample"]["complaint_topic_share"]["performance"] == 1.0
+    assert res["before"]["positive_share"] == 0.6
+    assert res["after"]["positive_share"] == 0.3
+    assert res["after"]["complaint_topics"]["share_of_negative_reviews"]["performance"] == 1.0
 
 
 def test_compare_unknown_patch():

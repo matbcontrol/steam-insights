@@ -1,0 +1,34 @@
+{
+  "provider": "ollama",
+  "model": "qwen2.5:3b",
+  "n": 58,
+  "errors": 0,
+  "rule_accuracy": 0.855,
+  "rule_graded": 38,
+  "rule_accuracy_by_type": {
+    "complaint_topic": 0.7,
+    "patch_change": 0.933,
+    "patch_list": 1.0,
+    "qualitative": null
+  },
+  "judge_accuracy": 0.44,
+  "judge_accuracy_by_type": {
+    "complaint_topic": 0.7,
+    "patch_change": 0.4,
+    "patch_list": 1.0,
+    "qualitative": 0.05
+  },
+  "answers_with_citations": 3,
+  "citation_validity": 0.625,
+  "avg_tool_calls": 1.72,
+  "p50_latency_s": 15.1,
+  "p95_latency_s": 50.2,
+  "agent_cost_usd": 0.0,
+  "tokens_in_out": [
+    118057,
+    10909
+  ],
+  "judge_model": "gemini-3.1-flash-lite",
+  "judge_cost_usd": 0.0071,
+  "judge_rule_agreement": "26/38"
+}

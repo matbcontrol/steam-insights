@@ -50,32 +50,62 @@ def split(n_test: int = 200, n_train: int = 3000, seed: int = 0) -> None:
     print(f"test {len(test)}, train pool {len(train)}")
 
 
-def label(rows: list[dict], batch: int = 25) -> tuple[list[list[str]], dict]:
+def label(rows: list[dict], batch: int = 25, min_interval_s: float = 5.0) -> tuple[list[list[str]], dict]:
+    """Label rows in batches. Each batch answer is cached on disk, calls are spaced to stay under the
+    free tier's 15 requests a minute, and a 429 waits a minute and retries."""
+    import hashlib
+
     llm = get_chat_model("gemini")
+    name = model_name(llm)
+    cache = ROOT / "data" / "label_cache"
+    cache.mkdir(parents=True, exist_ok=True)
     out: list[list[str]] = []
-    tin = tout = 0
+    tin = tout = calls = 0
+    last = 0.0
     t0 = time.perf_counter()
     for i in range(0, len(rows), batch):
         chunk = rows[i : i + batch]
         text = "\n".join(f"[{j}] {r['text'][:1200]}" for j, r in enumerate(chunk))
-        msg = llm.invoke(PROMPT.format(reviews=text))
-        u = msg.usage_metadata or {}
-        tin += u.get("input_tokens", 0)
-        tout += u.get("output_tokens", 0)
-        raw = msg.content if isinstance(msg.content, str) else "".join(p.get("text", "") for p in msg.content)
-        raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
+        prompt = PROMPT.format(reviews=text)
+        path = cache / (hashlib.sha1((name + prompt).encode()).hexdigest() + ".json")
+        if path.exists():
+            hit = json.loads(path.read_text(encoding="utf-8"))
+        else:
+            for attempt in range(6):
+                time.sleep(max(0.0, min_interval_s - (time.perf_counter() - last)))
+                last = time.perf_counter()
+                try:
+                    msg = llm.invoke(prompt)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    if "429" not in str(e) or attempt == 5:
+                        raise
+                    print("rate limited, waiting 60 s", file=sys.stderr, flush=True)
+                    time.sleep(60)
+            u = msg.usage_metadata or {}
+            raw = (
+                msg.content
+                if isinstance(msg.content, str)
+                else "".join(p.get("text", "") for p in msg.content)
+            )
+            hit = {"raw": raw, "in": u.get("input_tokens", 0), "out": u.get("output_tokens", 0)}
+            path.write_text(json.dumps(hit), encoding="utf-8")
+            calls += 1
+        tin += hit["in"]
+        tout += hit["out"]
+        raw = hit["raw"].strip().removeprefix("```json").removeprefix("```").removesuffix("```")
         try:
             parsed = {x["i"]: [t for t in x["topics"] if t in TOPICS] for x in json.loads(raw)}
         except (ValueError, KeyError, TypeError):
             parsed = {}
         out.extend(parsed.get(j, []) for j in range(len(chunk)))
         print(f"{i + len(chunk)}/{len(rows)}", file=sys.stderr, flush=True)
-    name = model_name(llm)
     stats = {
         "model": name,
         "input_tokens": tin,
         "output_tokens": tout,
-        "cost_usd": round(cost_usd(name, tin, tout), 4),
+        "cost_usd_at_paid_prices": round(cost_usd(name, tin, tout), 4),
+        "api_calls_this_run": calls,
         "seconds": round(time.perf_counter() - t0, 1),
     }
     return out, stats

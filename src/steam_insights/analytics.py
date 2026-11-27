@@ -149,10 +149,16 @@ def compare_patch(patch_id: str) -> dict:
         w = p[side]
         s = w.get("summary", {})
         total = (s.get("total_positive") or 0) + (s.get("total_negative") or 0)
+        sample = window_stats(p["appid"], w["start"], w["end"])
+        # v2: only one positive share is returned. In v1 the capped sample's share sat next to Steam's
+        # and both models quoted the two conflicting numbers.
         out[side] = {
-            "steam_total_reviews": total or None,
-            "steam_positive_share": round(s["total_positive"] / total, 3) if total else None,
-            "sample": window_stats(p["appid"], w["start"], w["end"]),
+            "total_reviews": total or None,
+            "positive_share": round(s["total_positive"] / total, 3) if total else None,
+            "complaint_topics": {
+                "negative_reviews_read": sample["negative_reviews"],
+                "share_of_negative_reviews": sample["complaint_topic_share"],
+            },
         }
     return out
 

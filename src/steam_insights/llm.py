@@ -11,6 +11,7 @@ from steam_insights.config import settings
 PRICES = {
     "gemini-3.6-flash": (0.75, 3.75),
     "gemini-3.5-flash-lite": (0.30, 2.50),
+    "gemini-3.1-flash-lite": (0.25, 1.50),
 }
 
 

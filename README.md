@@ -83,36 +83,50 @@ Every call goes through a Langfuse callback when keys are set, which records the
 | patch_list | 8 | official announcements |
 | qualitative | 20 | written by hand after reading the cited reviews |
 
-`scripts/eval_qa.py run <ollama|gemini>` runs the agent. The 38 questions with a numeric, topic or date reference are graded by rules (`steam_insights/grading.py`): the answer has to contain the expected percentages within one point, the expected topic with its share next to it, or every release date in any common format. `scripts/eval_qa.py judge <provider>` sends all 58 answers to a different, stronger model (Gemini 3.6 Flash) together with the reference and its key facts.
+`scripts/eval_qa.py run <ollama|gemini>` runs the agent. The 38 questions with a numeric, topic or date reference are graded by rules (`steam_insights/grading.py`): the answer has to contain the expected percentages within one point, the expected topic with its share next to it, or every release date in any common format. `scripts/eval_qa.py judge <provider>` sends all 58 answers to Gemini 3.1 Flash-Lite with the reference and its key facts. The judge is not the model under test. A stronger judge (Gemini 3.6 Flash) was the plan, but the free tier allows it 20 requests a day. How far the judge can be trusted is checked on the 38 rule-graded questions, where both grades exist.
 
 ## Agent results
 
-Qwen2.5-3B (Q4, Ollama 0.40) on the same laptop CPU, temperature 0, one run.
+Qwen2.5-3B (Q4, Ollama 0.40) runs on the laptop CPU, Gemini 3.5 Flash-Lite through the API. Both use the same tools, retrieval and prompt, temperature 0, one run per version. Retrieval and reranking run locally in both cases and are part of the latency.
 
-| Metric | Qwen2.5-3B, local |
-|---|---|
-| Rule-graded accuracy, 38 questions | 0.855 |
-| patch_change (15) | 0.933 |
-| complaint_topic (15) | 0.700 |
-| patch_list (8) | 1.000 |
-| Qualitative questions where it searched reviews | 12 of 20 |
-| Citations given / pointing to a review the tools returned | 8 / 5 |
-| Tool calls per question | 1.72 |
-| Latency p50 / p95 | 15.1 s / 50.2 s |
-| Tokens in / out, all 58 questions | 118 057 / 10 909 |
-| API cost | $0 |
+| | Qwen2.5-3B, local | Gemini 3.5 Flash-Lite |
+|---|---|---|
+| Rule-graded accuracy, 38 questions | 0.895 | 0.895 |
+| patch_change / complaint_topic / patch_list | 1.00 / 0.73 / 1.00 | 1.00 / 0.80 / 0.88 |
+| Judge accuracy, all 58 | 0.509 | 0.793 |
+| Judge accuracy, 20 qualitative | 0.05 | 0.63 |
+| Qualitative questions where it searched reviews | 10 of 20 | 20 of 20 |
+| Citations / pointing to a review the tools returned | 2 / 0 | 41 / 41 |
+| Empty answers | 0 | 4 |
+| Latency p50 / p95 | 13.1 s / 43.1 s | 2.2 s / 10.9 s |
+| Tokens in / out, 58 questions | 107 440 / 9 577 | 115 344 / 9 209 |
+| Cost of 58 questions | $0 API, CPU time | $0.058 at paid prices |
+
+Judge cost was $0.007 per run of 58 answers. All runs used the free tier.
 
 What this says:
 
-- A 3B model on a CPU is good at one tool call followed by reading numbers off the result. When it fails on topic questions it usually takes the share from the week before the patch instead of the week after.
-- It is poor at the open questions. In 8 of 20 it never searched the reviews and answered from the patch statistics. It cited reviews in only 3 answers, and 3 of its 8 citations are ids it made up, which the citation check catches.
-- The first version of `compare_patch` took only a patch id. Qwen guessed ids instead of calling `list_patches` first and failed every patch question in a smoke test. The tool now accepts a game plus a version, date or title fragment and lists the known patches on a miss. This was changed before the measured run, and it helps any model the same way.
+- On questions that come down to one tool call and reading numbers off the result, the local 3B model matches the cloud model: 0.895 each by the rules. Its typical miss on topic questions is quoting the share from the week before the patch.
+- On open questions the gap is large. Qwen searched the reviews in half of them and mostly answered from patch statistics. Its two citations both point to reviews the tools never returned. Gemini searched every time and all 41 of its citations are real.
+- Gemini returned an empty answer with no tool call on 4 questions in this run (none in the previous run). They count as wrong and cost it 0.10 of rule accuracy. A retry on empty output would fix this and is not in the measured code.
+- Qualitative judge scores moved between runs (Gemini 0.70 in v1, 0.63 in v2) with no change that touches those questions. With 20 questions one question is 0.05, so treat these as rough.
+
+### What changed between v1 and v2
+
+In v1 `compare_patch` returned two positive shares for each week: Steam's count for the whole window and the share in the stored sample, which is capped at 800 reviews. Both models quoted both numbers, and the judge marked the answers as contradictory. v2 returns one share, Steam's, and keeps the sample only for complaint topics. The question set did not change. This fix was made after reading v1's errors, so the v2 gain is an upper estimate until it is checked on new questions.
+
+| | Qwen v1 | Qwen v2 | Gemini v1 | Gemini v2 |
+|---|---|---|---|---|
+| Judge accuracy on patch_change | 0.40 | 0.63 | 0.43 | 1.00 |
+| Judge agrees with rules (38 questions) | 26 | 31 | 22 | 37 |
+
+Before v1 there was one more fix: `compare_patch` first took only a patch id, and Qwen guessed ids instead of calling `list_patches`. It now accepts a game plus a version, date or title fragment and lists the known patches on a miss.
 
 ## Not measured yet
 
-- The same run on Gemini 3.5 Flash-Lite, and the judge grades for the 20 qualitative questions on both models.
-- Langfuse traces of those runs.
-- The LoRA classifier and the cloud model on the 200 hand-labelled reviews.
+- Langfuse traces. The callback is wired in and runs when keys are set; no traced run yet.
+- The LoRA classifier and the cloud model on the 200 hand-labelled reviews. Training labels exist: 2 600 reviews labelled by Gemini 3.5 Flash-Lite ($0.15 at paid prices). The free tier's 500 requests a day ran out before the last 400.
+- A second run of each configuration, to see how much the numbers move.
 
 ## Run it
 

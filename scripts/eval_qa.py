@@ -75,24 +75,32 @@ def run(provider: str) -> None:
 
 
 def judge(provider: str) -> None:
+    """Grade every answer with the judge model. Saves after each answer and skips graded ones,
+    so a run stopped by a rate limit can be resumed."""
     from steam_insights.config import settings
     from steam_insights.llm import cost_usd, get_chat_model, model_name
 
     llm = get_chat_model("gemini", settings.judge_model)
+    name = model_name(llm)
     questions = {q["id"]: q for q in read_jsonl(ROOT / "eval" / "qa.jsonl")}
     path = RES / f"qa_{provider}.jsonl"
     rows = read_jsonl(path)
-    tin = tout = 0
     for r in rows:
+        if r.get("judge_grade"):
+            continue
         q = questions[r["id"]]
-        msg = llm.invoke(
-            JUDGE.format(
-                facts="; ".join(q.get("key_facts", [])),
-                question=q["question"],
-                reference=q["reference"],
-                answer=r["answer"] or "(no answer)",
+        try:
+            msg = llm.invoke(
+                JUDGE.format(
+                    facts="; ".join(q.get("key_facts", [])),
+                    question=q["question"],
+                    reference=q["reference"],
+                    answer=r["answer"] or "(no answer)",
+                )
             )
-        )
+        except Exception as e:  # noqa: BLE001  rate limit or outage: keep what is graded so far
+            print(f"judge stopped at {r['id']}: {str(e)[:120]}", file=sys.stderr)
+            break
         raw = msg.content if isinstance(msg.content, str) else "".join(p.get("text", "") for p in msg.content)
         raw = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```")
         try:
@@ -100,12 +108,14 @@ def judge(provider: str) -> None:
         except ValueError:
             r["judge_grade"] = {"verdict": "incorrect", "reason": f"unparseable judge output: {raw[:80]}"}
         u = msg.usage_metadata or {}
-        tin, tout = tin + u.get("input_tokens", 0), tout + u.get("output_tokens", 0)
-    path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    summarize(provider, judge_cost=round(cost_usd(model_name(llm), tin, tout), 4))
+        r["judge_grade"].update(
+            model=name, cost_usd=cost_usd(name, u.get("input_tokens", 0), u.get("output_tokens", 0))
+        )
+        path.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8")
+    summarize(provider)
 
 
-def summarize(provider: str, judge_cost: float | None = None) -> None:
+def summarize(provider: str) -> None:
     rows = read_jsonl(RES / f"qa_{provider}.jsonl")
     questions = {q["id"]: q for q in read_jsonl(ROOT / "eval" / "qa.jsonl")}
     for r in rows:  # rules are cheap, so they are re-applied to the stored answers every time
@@ -118,6 +128,7 @@ def summarize(provider: str, judge_cost: float | None = None) -> None:
         "model": next((r["model"] for r in rows if r.get("model")), None),
         "n": len(rows),
         "errors": sum("error" in r for r in rows),
+        "empty_answers": sum(not r["answer"].strip() for r in rows),
         "rule_accuracy": accuracy(rows, "rule_grade"),
         "rule_graded": sum(bool(r.get("rule_grade")) for r in rows),
         "rule_accuracy_by_type": {
@@ -135,8 +146,14 @@ def summarize(provider: str, judge_cost: float | None = None) -> None:
         "agent_cost_usd": round(sum(r["cost_usd"] for r in rows), 4),
         "tokens_in_out": [sum(r["input_tokens"] for r in rows), sum(r["output_tokens"] for r in rows)],
     }
-    if judge_cost is not None:
-        summary["judge_cost_usd"] = judge_cost
+    judged = [r for r in rows if r.get("judge_grade")]
+    if judged:
+        summary["judge_model"] = judged[0]["judge_grade"].get("model")
+        summary["judge_cost_usd"] = round(sum(r["judge_grade"].get("cost_usd", 0) for r in judged), 4)
+        both = [r for r in judged if r.get("rule_grade")]
+        if both:
+            agree = sum(r["rule_grade"]["verdict"] == r["judge_grade"]["verdict"] for r in both)
+            summary["judge_rule_agreement"] = f"{agree}/{len(both)}"
     (RES / f"qa_{provider}_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=2))
 

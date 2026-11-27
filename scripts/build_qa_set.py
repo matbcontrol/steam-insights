@@ -174,28 +174,28 @@ def main() -> None:
         r = analytics.compare_patch(p["patch_id"])
         b, a = r["before"], r["after"]
         name = SHORT[p["patch_id"]]
-        delta = a["steam_positive_share"] - b["steam_positive_share"]
+        delta = a["positive_share"] - b["positive_share"]
         trend = "rose" if delta > 0.01 else "fell" if delta < -0.01 else "stayed about the same"
         qs.append(
             {
                 "type": "patch_change",
                 "question": f"How did the share of positive English Steam reviews of {p['game']} change in the week "
                 f"after {name} ({date(p['date'])}) compared with the week before?",
-                "reference": f"Week before: {pct(b['steam_positive_share'])} positive of {b['steam_total_reviews']} "
-                f"reviews. Week after: {pct(a['steam_positive_share'])} positive of "
-                f"{a['steam_total_reviews']} reviews. The share {trend}.",
+                "reference": f"Week before: {pct(b['positive_share'])} positive of {b['total_reviews']} "
+                f"reviews. Week after: {pct(a['positive_share'])} positive of "
+                f"{a['total_reviews']} reviews. The share {trend}.",
                 "key_facts": [
-                    f"before about {pct(b['steam_positive_share'])}",
-                    f"after about {pct(a['steam_positive_share'])}",
+                    f"before about {pct(b['positive_share'])}",
+                    f"after about {pct(a['positive_share'])}",
                     f"share {trend}",
                 ],
                 "expected": {
-                    "before_pct": round(100 * b["steam_positive_share"]),
-                    "after_pct": round(100 * a["steam_positive_share"]),
+                    "before_pct": round(100 * b["positive_share"]),
+                    "after_pct": round(100 * a["positive_share"]),
                 },
             }
         )
-        s = a["sample"]["complaint_topic_share"]
+        s = a["complaint_topics"]["share_of_negative_reviews"]
         top = max(s, key=lambda k: s[k] or 0)
         qs.append(
             {
@@ -203,7 +203,7 @@ def main() -> None:
                 "question": f"Among negative {p['game']} reviews in the week after {name}, which complaint topic was "
                 f"mentioned most often and in what share of them?",
                 "reference": f"{top} was the most common topic, in {pct(s[top])} of "
-                f"{a['sample']['negative_reviews']} negative reviews in the sample.",
+                f"{a['complaint_topics']['negative_reviews_read']} negative reviews in the sample.",
                 "key_facts": [f"topic: {top}", f"share about {pct(s[top])}"],
                 "expected": {"topic": top, "share_pct": round(100 * s[top])},
             }
