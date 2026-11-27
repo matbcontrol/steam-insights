@@ -117,6 +117,24 @@ def list_patches(appid: int | None = None) -> list[dict]:
     ]
 
 
+def find_patch(query: str, appid: int | None = None) -> dict | None:
+    """Resolve a patch by id, release date (YYYY-MM-DD) or a fragment of its title such as '7.2.0'."""
+    import time
+
+    cands = [p for p in corpus.patches() if appid is None or p["appid"] == appid]
+    q = str(query).strip().lower()
+    for p in cands:
+        if p["patch_id"] == q:
+            return p
+    for p in cands:
+        if time.strftime("%Y-%m-%d", time.gmtime(p["date"])) in q:
+            return p
+    tokens = [t for t in re.findall(r"[a-z0-9.]+", q) if t not in {"patch", "update", "version", "the", "v"}]
+    scored = [(sum(t in p["title"].lower() for t in tokens), p) for p in cands]
+    scored = [x for x in scored if x[0] > 0]
+    return max(scored, key=lambda x: x[0])[1] if scored else None
+
+
 def compare_patch(patch_id: str) -> dict:
     """Sentiment and complaint topics for 7 days before vs 7 days after a patch.
 
@@ -125,7 +143,7 @@ def compare_patch(patch_id: str) -> dict:
     """
     p = next((x for x in corpus.patches() if x["patch_id"] == str(patch_id)), None)
     if p is None:
-        return {"error": f"unknown patch_id {patch_id}"}
+        return {"error": f"unknown patch {patch_id}"}
     out = {"game": p["game"], "patch": p["title"], "date": p["date"], "url": p["url"]}
     for side in ("before", "after"):
         w = p[side]

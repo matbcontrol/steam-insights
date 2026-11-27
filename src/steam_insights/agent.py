@@ -28,6 +28,8 @@ MAX_STEPS = 8
 SYSTEM = f"""You are a game analytics assistant. You answer questions about player reviews on Steam
 for these games: {", ".join(m["name"] for m in GAMES.values())}.
 Use the tools. Never invent numbers: every number must come from a tool result.
+For questions about why players feel something or what they say, call search_reviews and quote reviews.
+For changes around a patch, call compare_patch; steam_positive_share covers all reviews in the window.
 When you quote or paraphrase a review, cite it as [r:<review id>] using ids returned by search_reviews.
 Dates are UTC. Be concise: at most 6 sentences."""
 
@@ -83,9 +85,17 @@ def build_tools(retriever):
         return json.dumps([{**r, "date": _date(r["date"])} for r in rows], ensure_ascii=False)
 
     @tool
-    def compare_patch(patch_id: str) -> str:
-        """Compare the 7 days before and after a patch: positive share and complaint topic shares."""
-        res = analytics.compare_patch(patch_id)
+    def compare_patch(game: str, patch: str) -> str:
+        """Compare the 7 days before and after a patch: share of positive reviews and complaint topics.
+        patch: version or title fragment (e.g. '7.2.0', 'Season 10'), release date YYYY-MM-DD or patch_id."""
+        appid = corpus.game_id(game)
+        found = analytics.find_patch(patch, appid)
+        if found is None:
+            known = [{"title": p["title"], "date": _date(p["date"])} for p in analytics.list_patches(appid)]
+            return json.dumps(
+                {"error": f"no patch matching {patch!r}", "known_patches": known}, ensure_ascii=False
+            )
+        res = analytics.compare_patch(found["patch_id"])
         if "date" in res:
             res["date"] = _date(res["date"])
         return json.dumps(res, ensure_ascii=False)

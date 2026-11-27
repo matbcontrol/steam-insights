@@ -23,3 +23,11 @@ def test_game_id_by_name_and_id():
     assert corpus.game_id("valheim") == 892970
     assert corpus.game_id("892970") == 892970
     assert corpus.game_id("Half-Life 3") is None
+
+
+def test_find_patch_by_version_date_and_id():
+    assert analytics.find_patch("Patch 1.0")["patch_id"] == "p1"
+    assert analytics.find_patch("the 1.0 update", 892970)["patch_id"] == "p1"
+    assert analytics.find_patch("p1")["patch_id"] == "p1"
+    assert analytics.find_patch("9.9.9") is None
+    assert analytics.find_patch("1.0", 2767030) is None
