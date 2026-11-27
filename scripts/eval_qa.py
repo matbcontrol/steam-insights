@@ -107,6 +107,9 @@ def judge(provider: str) -> None:
 
 def summarize(provider: str, judge_cost: float | None = None) -> None:
     rows = read_jsonl(RES / f"qa_{provider}.jsonl")
+    questions = {q["id"]: q for q in read_jsonl(ROOT / "eval" / "qa.jsonl")}
+    for r in rows:  # rules are cheap, so they are re-applied to the stored answers every time
+        r["rule_grade"] = grade(questions[r["id"]], r["answer"])
     lat = sorted(r["latency_s"] for r in rows if r["latency_s"] is not None)
     cites = [c for r in rows for c in r["citations"]]
     types = sorted({r["type"] for r in rows})

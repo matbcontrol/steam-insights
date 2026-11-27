@@ -83,11 +83,34 @@ Every call goes through a Langfuse callback when keys are set, which records the
 | patch_list | 8 | official announcements |
 | qualitative | 20 | written by hand after reading the cited reviews |
 
-`scripts/eval_qa.py <ollama|gemini>` runs the agent and grades each answer with a different, stronger model (Gemini 3.6 Flash) that sees the reference and its key facts. It reports accuracy, citation validity, p50 / p95 latency and cost per question.
+`scripts/eval_qa.py run <ollama|gemini>` runs the agent. The 38 questions with a numeric, topic or date reference are graded by rules (`steam_insights/grading.py`): the answer has to contain the expected percentages within one point, the expected topic with its share next to it, or every release date in any common format. `scripts/eval_qa.py judge <provider>` sends all 58 answers to a different, stronger model (Gemini 3.6 Flash) together with the reference and its key facts.
+
+## Agent results
+
+Qwen2.5-3B (Q4, Ollama 0.40) on the same laptop CPU, temperature 0, one run.
+
+| Metric | Qwen2.5-3B, local |
+|---|---|
+| Rule-graded accuracy, 38 questions | 0.855 |
+| patch_change (15) | 0.933 |
+| complaint_topic (15) | 0.700 |
+| patch_list (8) | 1.000 |
+| Qualitative questions where it searched reviews | 12 of 20 |
+| Citations given / pointing to a review the tools returned | 8 / 5 |
+| Tool calls per question | 1.72 |
+| Latency p50 / p95 | 15.1 s / 50.2 s |
+| Tokens in / out, all 58 questions | 118 057 / 10 909 |
+| API cost | $0 |
+
+What this says:
+
+- A 3B model on a CPU is good at one tool call followed by reading numbers off the result. When it fails on topic questions it usually takes the share from the week before the patch instead of the week after.
+- It is poor at the open questions. In 8 of 20 it never searched the reviews and answered from the patch statistics. It cited reviews in only 3 answers, and 3 of its 8 citations are ids it made up, which the citation check catches.
+- The first version of `compare_patch` took only a patch id. Qwen guessed ids instead of calling `list_patches` first and failed every patch question in a smoke test. The tool now accepts a game plus a version, date or title fragment and lists the known patches on a miss. This was changed before the measured run, and it helps any model the same way.
 
 ## Not measured yet
 
-- Agent accuracy, cost and latency for local Qwen2.5-3B against Gemini 3.5 Flash-Lite on the 58 questions.
+- The same run on Gemini 3.5 Flash-Lite, and the judge grades for the 20 qualitative questions on both models.
 - Langfuse traces of those runs.
 - The LoRA classifier and the cloud model on the 200 hand-labelled reviews.
 
