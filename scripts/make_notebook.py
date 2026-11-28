@@ -19,7 +19,11 @@ Topics: bugs, balance, monetization, performance, content (a review may have sev
 
 Upload the two files as a Kaggle dataset (or to Colab) and set `DATA_DIR`.""",
     ),
-    ("code", """!pip -q install peft==0.13.2 transformers==4.46.3 accelerate scikit-learn"""),
+    (
+        "code",
+        """# Kaggle images ship torch, transformers and scikit-learn; only PEFT may be missing.
+!pip -q install peft""",
+    ),
     (
         "code",
         """import json, time, numpy as np, torch
@@ -29,13 +33,16 @@ from transformers import AutoTokenizer, AutoModelForSequenceClassification, get_
 from peft import LoraConfig, get_peft_model
 from sklearn.metrics import f1_score, precision_recall_fscore_support
 
-DATA_DIR = Path('/kaggle/input/steam-topics')  # change for Colab
+# finds the two files wherever the dataset is mounted (Kaggle) or uploaded (Colab: /content)
+DATA_DIR = next(p.parent for root in ('/kaggle/input', '/content') for p in Path(root).rglob('topics_train.jsonl'))
 TOPICS = ['bugs', 'balance', 'monetization', 'performance', 'content']
 MODEL = 'Qwen/Qwen2.5-0.5B'
 MAX_LEN, BATCH, EPOCHS, LR = 256, 16, 3, 2e-4
 torch.manual_seed(0)
 dev = 'cuda'
-print(torch.cuda.get_device_name(0))""",
+print(torch.cuda.get_device_name(0), DATA_DIR)
+import transformers, peft
+print('torch', torch.__version__, 'transformers', transformers.__version__, 'peft', peft.__version__)""",
     ),
     (
         "code",
@@ -78,7 +85,7 @@ test_dl = DataLoader(DS(test_x, test_y), batch_size=32, collate_fn=collate)""",
         """opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=LR, weight_decay=0.01)
 steps = EPOCHS * len(train_dl)
 sched = get_cosine_schedule_with_warmup(opt, int(0.06 * steps), steps)
-scaler = torch.cuda.amp.GradScaler()
+scaler = torch.amp.GradScaler('cuda')
 t0 = time.time()
 for epoch in range(EPOCHS):
     model.train(); total = 0
@@ -110,6 +117,8 @@ pred = (probs >= 0.5).astype(int)
 p, r, f, _ = precision_recall_fscore_support(test_y, pred, zero_division=0)
 report = {
     'model': MODEL + ' + LoRA r16',
+    'gpu': torch.cuda.get_device_name(0),
+    'versions': {'torch': torch.__version__, 'transformers': transformers.__version__, 'peft': peft.__version__},
     'n_train': len(train_x), 'n_test': len(test_x),
     'macro_f1': round(float(f1_score(test_y, pred, average='macro', zero_division=0)), 3),
     'micro_f1': round(float(f1_score(test_y, pred, average='micro', zero_division=0)), 3),
