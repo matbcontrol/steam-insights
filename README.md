@@ -53,8 +53,9 @@ Five topics: bugs, balance, monetization, performance, content. A review may car
 | Classifier | macro F1 | micro F1 | bugs | balance | monetization | performance | content |
 |---|---|---|---|---|---|---|---|
 | Keyword rules (current tool) | 0.488 | 0.522 | 0.603 | 0.633 | 0.333 | 0.556 | 0.314 |
+| Gemini 3.5 Flash-Lite, zero-shot | 0.677 | 0.701 | 0.800 | 0.854 | 0.571 | 0.667 | 0.494 |
 
-The keyword rules behind the `complaint_topics` tool are weak on monetization and content, so topic shares in the agent's answers are rough. `notebooks/lora_topics.ipynb` fine-tunes Qwen2.5-0.5B with LoRA (PyTorch, PEFT, free Kaggle T4) on 3 000 reviews labelled by the cloud model, and `scripts/eval_topics.py` puts it next to the rules and the cloud model on the same 200 reviews.
+The keyword rules behind the `complaint_topics` tool are weak on monetization and content, so topic shares in the agent's answers are rough. Gemini zero-shot is better on every topic; labelling the 200 reviews took 8 requests, $0.012 at paid prices. Content is the hardest topic for both, partly because the label covers praise as well as complaints about the amount of content. `notebooks/lora_topics.ipynb` fine-tunes Qwen2.5-0.5B with LoRA (PyTorch, PEFT, free Kaggle T4) on 3 000 reviews labelled by the cloud model, and `scripts/eval_topics.py` puts it next to the rules and the cloud model on the same 200 reviews.
 
 ## Agent
 
@@ -87,7 +88,7 @@ Every call goes through a Langfuse callback when keys are set, which records the
 
 ## Agent results
 
-Qwen2.5-3B (Q4, Ollama 0.40) runs on the laptop CPU, Gemini 3.5 Flash-Lite through the API. Both use the same tools, retrieval and prompt, temperature 0, one run per version. Retrieval and reranking run locally in both cases and are part of the latency.
+Qwen2.5-3B (Q4, Ollama 0.40) runs on the laptop CPU, Gemini 3.5 Flash-Lite through the API. Both use the same tools, retrieval and prompt, one run per version. Qwen runs at temperature 0. Gemini 3.5 Flash-Lite ignores the temperature setting (the API warns that the model has fixed sampling), so its answers are not deterministic between runs. Retrieval and reranking run locally in both cases and are part of the latency.
 
 | | Qwen2.5-3B, local | Gemini 3.5 Flash-Lite |
 |---|---|---|
@@ -125,7 +126,7 @@ Before v1 there was one more fix: `compare_patch` first took only a patch id, an
 ## Not measured yet
 
 - Langfuse traces. The callback is wired in and runs when keys are set; no traced run yet.
-- The LoRA classifier and the cloud model on the 200 hand-labelled reviews. Training labels exist: 2 600 reviews labelled by Gemini 3.5 Flash-Lite ($0.15 at paid prices). The free tier's 500 requests a day ran out before the last 400.
+- The LoRA classifier on the 200 hand-labelled reviews. Training labels exist: 2 600 reviews labelled by Gemini 3.5 Flash-Lite ($0.15 at paid prices). The free tier's 500 requests a day ran out before the last 400. The notebook was checked end to end on CPU with 32 reviews; the T4 run is pending.
 - A second run of each configuration, to see how much the numbers move.
 
 ## Run it

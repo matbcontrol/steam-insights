@@ -11,6 +11,17 @@
         "performance": 0.556,
         "content": 0.314
       }
+    },
+    "gemini-3.5-flash-lite zero-shot": {
+      "macro_f1": 0.677,
+      "micro_f1": 0.701,
+      "per_topic": {
+        "bugs": 0.8,
+        "balance": 0.854,
+        "monetization": 0.571,
+        "performance": 0.667,
+        "content": 0.494
+      }
     }
   }
 }
